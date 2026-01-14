@@ -38,31 +38,24 @@ import {
   MapPin,
   Settings,
   Ruler,
-  Hash
+  Hash,
+  Download
 } from 'lucide-react';
 
 // --- Firebase Configuration ---
-//const firebaseConfig = JSON.parse(__firebase_config);
-const firebaseConfig = {
-  apiKey: "AIzaSyAlAuGomuZGujyeEwwH7r8Mz_d_rUd8ceo",
-  authDomain: "golf-8121b.firebaseapp.com",
-  projectId: "golf-8121b",
-  storageBucket: "golf-8121b.firebasestorage.app",
-  messagingSenderId: "818776196100",
-  appId: "1:818776196100:web:344dfa846db9e344482151",
-  measurementId: "G-915LDXJLQ0"
-};
+const firebaseConfig = JSON.parse(__firebase_config);
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const appId = "tournament-2026"
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
 
 // --- Constants ---
-const ADMIN_PIN = "1234";
+const SCORER_PIN = "300126";
+const ADMIN_PIN = "951753";
 const HOLES = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18];
 
 const DEFAULT_COURSE_DATA = {
-    courseName: "Golmuri & Beldih Golf Course",
+    courseName: "75th Steel City Tournament",
     pars: [3, 5, 5, 4, 3, 4, 3, 4, 5, 3, 4, 5, 4, 4, 4, 5, 3, 4], // Default/Men's
     ladiesPars: [3, 5, 5, 4, 3, 4, 3, 4, 5, 3, 4, 5, 4, 4, 4, 5, 3, 4],
     indexes: [17, 9, 5, 15, 11, 3, 13, 1, 7, 18, 2, 14, 10, 8, 6, 4, 16, 12], // Default/Men's
@@ -81,6 +74,17 @@ const loadXLSX = () => {
         script.onerror = reject;
         document.head.appendChild(script);
     });
+};
+
+const downloadTemplate = () => {
+    const csvContent = "data:text/csv;charset=utf-8,Name,Handicap,ID,Tee\nTiger Woods,0,TW001,M\nRory McIlroy,-2,RM002,M\nNelly Korda,-1,NK003,F";
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", "player_template.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
 };
 
 // --- Components ---
@@ -330,6 +334,15 @@ const BulkImportModal = ({ onClose, onImport }) => {
                         <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".xlsx, .xls, .csv" className="hidden" />
                         {isLoadingFile ? <div className="text-blue-600"><Loader2 className="w-8 h-8 animate-spin mb-2 mx-auto" /><span>Parsing...</span></div> : <><FileUp className="w-8 h-8 text-blue-600 mb-2 group-hover:scale-110 transition-transform" /><h4 className="font-bold text-gray-800">Upload Excel File</h4></>}
                     </div>
+
+                    <div className="flex justify-center">
+                        <button onClick={downloadTemplate} className="text-sm text-blue-600 hover:text-blue-800 flex items-center gap-1 font-medium bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-200">
+                            <Download className="w-4 h-4" /> Download Template
+                        </button>
+                    </div>
+
+                    <div className="relative flex items-center py-2"><div className="flex-grow border-t border-gray-200"></div><span className="flex-shrink-0 mx-4 text-gray-400 text-xs uppercase font-bold">Or Copy Paste</span><div className="flex-grow border-t border-gray-200"></div></div>
+                    
                     <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={`Tiger Woods\t0\tTW001\tM`} className="w-full h-32 p-3 border rounded-lg text-sm font-mono" />
                     {preview.length > 0 && <div className="border rounded-lg bg-white overflow-hidden"><div className="bg-gray-100 px-3 py-2 text-xs font-bold uppercase flex justify-between"><span>Preview ({preview.length})</span><span className="text-green-600 flex items-center gap-1"><CheckCircle2 className="w-3 h-3"/> Ready</span></div><div className="max-h-32 overflow-y-auto divide-y">{preview.map((p, i) => <div key={i} className="px-3 py-2 text-sm flex justify-between"><span>{p.name}</span><div className="flex gap-2"><span className="text-xs bg-gray-100 px-1 rounded">{p.tee}</span><span className="text-gray-500 text-xs">{p.hcp}</span></div></div>)}</div></div>}
                 </div>
@@ -339,82 +352,82 @@ const BulkImportModal = ({ onClose, onImport }) => {
     );
 };
 
-// 3. New "Authentic" Scorecard Modal
+// 3. Scorecard Modal
 const ScorecardModal = ({ player, onClose, courseConfig }) => {
     if (!player) return null;
 
-    // Select Pars/Indices based on player tee
+    // Select Pars based on player tee
     const isLadies = (player.tee || '').toUpperCase() === 'F';
     const pars = isLadies ? (courseConfig.ladiesPars || courseConfig.pars) : courseConfig.pars;
-    
     const scores = player.scores;
     const calc = (arr, start, end) => arr.slice(start, end).reduce((a, b) => a + (parseInt(b) || 0), 0);
 
+    const NineHoleTable = ({ title, startIndex }) => (
+        <div className="border border-gray-300 rounded-lg overflow-hidden shadow-sm mb-6">
+            <div className="bg-green-800 text-white text-xs font-bold px-3 py-2 flex justify-between">
+                <span>{title}</span>
+                <span>{startIndex === 0 ? "OUT" : "IN"}</span>
+            </div>
+            <div className="grid grid-cols-10 text-center text-sm border-collapse">
+                {/* Headers */}
+                <div className="bg-gray-100 p-2 font-bold text-gray-600 border-r border-b">Hole</div>
+                {HOLES.slice(startIndex, startIndex + 9).map(h => (
+                    <div key={h} className="bg-gray-50 p-2 font-bold text-gray-600 border-r border-b">{h}</div>
+                ))}
+                
+                {/* Scores */}
+                <div className="p-2 font-bold text-gray-800 border-r border-b bg-white flex items-center justify-center">Score</div>
+                {HOLES.slice(startIndex, startIndex + 9).map((_, i) => {
+                    const idx = startIndex + i;
+                    const s = scores[idx];
+                    const p = pars[idx];
+                    let color = "text-gray-300";
+                    if (s > 0) color = s < p ? "text-red-600 font-bold" : s > p ? "text-blue-600" : "text-gray-900";
+                    return (
+                        <div key={idx} className="p-2 border-r border-b bg-white font-medium text-lg flex items-center justify-center">
+                            <span className={color}>{s || '-'}</span>
+                        </div>
+                    );
+                })}
+            </div>
+            {/* Subtotal Row */}
+            <div className="bg-green-50 p-2 flex justify-between items-center text-sm font-bold text-green-900 border-t border-gray-200">
+                <span>{startIndex === 0 ? "Front 9" : "Back 9"} Total</span>
+                <span className="text-xl">{calc(scores, startIndex, startIndex + 9)}</span>
+            </div>
+        </div>
+    );
+
     return (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
-            <div className="bg-white w-full max-w-6xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
                 {/* Header */}
-                <div className="bg-green-900 text-white p-6 flex justify-between items-start shrink-0">
+                <div className="bg-green-900 text-white p-5 flex justify-between items-start shrink-0">
                     <div>
-                        <h2 className="text-3xl font-bold flex items-center gap-3">
+                        <h2 className="text-2xl font-bold flex items-center gap-2">
                             {player.playerName}
-                            {player.playerId && <span className="text-sm bg-green-700 px-2 py-1 rounded text-green-100 font-normal">#{player.playerId}</span>}
-                            <span className={`text-xs px-2 py-1 rounded border ${isLadies ? 'bg-pink-100 text-pink-800 border-pink-300' : 'bg-blue-100 text-blue-800 border-blue-300'}`}>
-                                {isLadies ? "Ladies' Tee" : "Men's Tee"}
-                            </span>
+                            {player.playerId && <span className="text-xs bg-green-700 px-2 py-0.5 rounded text-green-100 font-normal">#{player.playerId}</span>}
                         </h2>
-                        <div className="flex gap-6 text-green-100 text-sm mt-2 font-medium">
-                            <span className="flex items-center gap-1"><span className="opacity-60">HCP:</span> {player.handicap}</span>
-                            <span className="flex items-center gap-1"><span className="opacity-60">NET:</span> {player.net}</span>
-                            <span className="flex items-center gap-1"><span className="opacity-60">GROSS:</span> {player.gross}</span>
+                        <div className="flex gap-4 text-green-100 text-xs mt-2 font-medium uppercase tracking-wide">
+                            <span>Hcp: {player.handicap}</span>
+                            <span>•</span>
+                            <span>Net: {player.net}</span>
+                            <span>•</span>
+                            <span>Gross: {player.gross}</span>
                         </div>
                     </div>
-                    <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-full transition-colors"><X className="w-6 h-6" /></button>
+                    <button onClick={onClose} className="p-1 hover:bg-white/10 rounded-full transition-colors"><X className="w-6 h-6" /></button>
                 </div>
                 
-                {/* Scorecard Table */}
-                <div className="p-6 overflow-x-auto flex-1 bg-white">
-                    <div className="min-w-[900px] border border-gray-300 rounded-lg overflow-hidden shadow-sm">
-                        <table className="w-full text-sm text-gray-700">
-                            <thead>
-                                <tr className="bg-green-800 text-white text-xs uppercase tracking-wider">
-                                    <th className="p-3 text-left border-r border-green-700 w-24">Hole</th>
-                                    {HOLES.slice(0, 9).map(h => <th key={h} className="p-2 border-r border-green-700 w-12">{h}</th>)}
-                                    <th className="p-2 bg-green-900 border-r border-green-700 w-16">OUT</th>
-                                    {HOLES.slice(9, 18).map(h => <th key={h} className="p-2 border-r border-green-700 w-12">{h}</th>)}
-                                    <th className="p-2 bg-green-900 border-r border-green-700 w-16">IN</th>
-                                    <th className="p-2 bg-black w-24">TOT</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-200">
-                                {/* Score Row */}
-                                <tr className="bg-white border-t-2 border-green-100 h-16">
-                                    <td className="p-3 font-bold text-left border-r text-gray-900">SCORE</td>
-                                    {/* Front 9 */}
-                                    {HOLES.slice(0,9).map((_, i) => (
-                                        <td key={i} className="p-2 text-center border-r font-bold text-xl align-middle">
-                                            <span className={scores[i] > 0 ? (scores[i] < pars[i] ? 'text-red-600' : scores[i] > pars[i] ? 'text-blue-600' : 'text-gray-900') : 'text-gray-300'}>
-                                                {scores[i] || '-'}
-                                            </span>
-                                        </td>
-                                    ))}
-                                    <td className="p-2 text-center font-black bg-gray-50 border-r text-gray-900 text-xl align-middle">{calc(scores, 0, 9)}</td>
-                                    
-                                    {/* Back 9 */}
-                                    {HOLES.slice(9,18).map((_, i) => (
-                                        <td key={i+9} className="p-2 text-center border-r font-bold text-xl align-middle">
-                                            <span className={scores[i+9] > 0 ? (scores[i+9] < pars[i+9] ? 'text-red-600' : scores[i+9] > pars[i+9] ? 'text-blue-600' : 'text-gray-900') : 'text-gray-300'}>
-                                                {scores[i+9] || '-'}
-                                            </span>
-                                        </td>
-                                    ))}
-                                    <td className="p-2 text-center font-black bg-gray-50 border-r text-gray-900 text-xl align-middle">{calc(scores, 9, 18)}</td>
-                                    
-                                    {/* Total */}
-                                    <td className="p-2 text-center font-black bg-gray-100 text-gray-900 text-2xl align-middle w-24">{calc(scores, 0, 18)}</td>
-                                </tr>
-                            </tbody>
-                        </table>
+                {/* Scorecard Body */}
+                <div className="p-4 overflow-y-auto flex-1 bg-gray-50">
+                    <NineHoleTable title="Front 9" startIndex={0} />
+                    <NineHoleTable title="Back 9" startIndex={9} />
+                    
+                    {/* Grand Total */}
+                    <div className="bg-green-900 text-white rounded-xl p-4 flex justify-between items-center shadow-lg">
+                        <span className="text-lg font-bold uppercase tracking-wider">Total Gross</span>
+                        <span className="text-3xl font-black">{calc(scores, 0, 18)}</span>
                     </div>
                 </div>
             </div>
@@ -423,20 +436,20 @@ const ScorecardModal = ({ player, onClose, courseConfig }) => {
 };
 
 // 4. Scorer Admin Spreadsheet
-const ScorerSpreadsheet = ({ players, config, onUpdate, onAddPlayer, onBulkAdd, onDeletePlayer, onResetDatabase, onOpenSettings, onClose }) => {
+const ScorerSpreadsheet = ({ players, config, onUpdate, onAddPlayer, onBulkAdd, onDeletePlayer, onResetDatabase, onOpenSettings, onClose, authLevel }) => {
     const [localPlayers, setLocalPlayers] = useState(players);
     const [isSaving, setIsSaving] = useState(false);
     const [newPlayerName, setNewPlayerName] = useState("");
     const [newPlayerHcp, setNewPlayerHcp] = useState("");
     const [newPlayerId, setNewPlayerId] = useState("");
     const [newPlayerTee, setNewPlayerTee] = useState("M");
-
     const [showBulkImport, setShowBulkImport] = useState(false);
     const [adminSearch, setAdminSearch] = useState("");
     const [showResetConfirm, setShowResetConfirm] = useState(false);
     const [resetPin, setResetPin] = useState("");
-
     const activePars = config.pars || DEFAULT_COURSE_DATA.pars;
+
+    const isAdmin = authLevel === 'ADMIN';
 
     useEffect(() => { setLocalPlayers(players); }, [players]);
 
@@ -511,19 +524,22 @@ const ScorerSpreadsheet = ({ players, config, onUpdate, onAddPlayer, onBulkAdd, 
                 </div>
                 
                 <div className="flex items-center gap-3 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
-                    <div className="flex items-center bg-gray-800 rounded-lg p-1">
-                        <button onClick={() => setShowBulkImport(true)} className="flex items-center gap-2 text-gray-300 hover:text-white hover:bg-gray-700 px-3 py-1.5 rounded-md text-sm transition-colors" title="Import from Excel">
-                            <Upload className="w-4 h-4" /> <span className="hidden sm:inline">Import</span>
-                        </button>
-                        <div className="w-px h-4 bg-gray-700 mx-1"></div>
-                        <button onClick={onOpenSettings} className="flex items-center gap-2 text-gray-300 hover:text-white hover:bg-gray-700 px-3 py-1.5 rounded-md text-sm transition-colors" title="Course Settings">
-                            <Settings className="w-4 h-4" /> <span className="hidden sm:inline">Course</span>
-                        </button>
-                        <div className="w-px h-4 bg-gray-700 mx-1"></div>
-                        <button onClick={() => setShowResetConfirm(true)} className="flex items-center gap-2 text-red-400 hover:text-red-300 hover:bg-red-900/30 px-3 py-1.5 rounded-md text-sm transition-colors" title="Reset All Data">
-                            <Trash2 className="w-4 h-4" /> <span className="hidden sm:inline">Reset</span>
-                        </button>
-                    </div>
+                    {/* ADMIN ONLY CONTROLS */}
+                    {isAdmin && (
+                        <div className="flex items-center bg-gray-800 rounded-lg p-1">
+                            <button onClick={() => setShowBulkImport(true)} className="flex items-center gap-2 text-gray-300 hover:text-white hover:bg-gray-700 px-3 py-1.5 rounded-md text-sm transition-colors" title="Import from Excel">
+                                <Upload className="w-4 h-4" /> <span className="hidden sm:inline">Import</span>
+                            </button>
+                            <div className="w-px h-4 bg-gray-700 mx-1"></div>
+                            <button onClick={onOpenSettings} className="flex items-center gap-2 text-gray-300 hover:text-white hover:bg-gray-700 px-3 py-1.5 rounded-md text-sm transition-colors" title="Course Settings">
+                                <Settings className="w-4 h-4" /> <span className="hidden sm:inline">Course</span>
+                            </button>
+                            <div className="w-px h-4 bg-gray-700 mx-1"></div>
+                            <button onClick={() => setShowResetConfirm(true)} className="flex items-center gap-2 text-red-400 hover:text-red-300 hover:bg-red-900/30 px-3 py-1.5 rounded-md text-sm transition-colors" title="Reset All Data">
+                                <Trash2 className="w-4 h-4" /> <span className="hidden sm:inline">Reset</span>
+                            </button>
+                        </div>
+                    )}
 
                     <button onClick={saveChanges} className="flex items-center gap-2 bg-green-600 hover:bg-green-500 text-white px-4 py-2 rounded-lg text-sm font-bold shadow-lg shadow-green-900/20 transition-all active:scale-95 ml-auto md:ml-0">
                         <Save className="w-4 h-4" /> {isSaving ? 'Saving' : 'Save'}
@@ -533,15 +549,17 @@ const ScorerSpreadsheet = ({ players, config, onUpdate, onAddPlayer, onBulkAdd, 
                 </div>
             </div>
 
-            {/* Quick Add Bar */}
-            <div className="bg-white border-b p-3 shrink-0 flex gap-2 items-center overflow-x-auto shadow-sm z-10">
-                <span className="text-xs font-bold text-gray-400 uppercase tracking-wider px-2">New Player</span>
-                <input placeholder="ID" value={newPlayerId} onChange={e=>setNewPlayerId(e.target.value)} className="w-20 px-3 py-1.5 rounded-md border border-gray-300 text-sm focus:ring-1 focus:ring-blue-500 outline-none" />
-                <input placeholder="Name" value={newPlayerName} onChange={e=>setNewPlayerName(e.target.value)} className="w-40 px-3 py-1.5 rounded-md border border-gray-300 text-sm focus:ring-1 focus:ring-blue-500 outline-none" />
-                <input placeholder="Hcp" type="number" value={newPlayerHcp} onChange={e=>setNewPlayerHcp(e.target.value)} className="w-16 px-3 py-1.5 rounded-md border border-gray-300 text-sm focus:ring-1 focus:ring-blue-500 outline-none" />
-                <input placeholder="M" value={newPlayerTee} onChange={e=>setNewPlayerTee(e.target.value.toUpperCase().slice(0,1))} className="w-12 px-3 py-1.5 rounded-md border border-gray-300 text-sm focus:ring-1 focus:ring-blue-500 outline-none text-center" />
-                <button onClick={handleAdd} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 rounded-md text-sm font-bold flex items-center gap-1 shadow-sm transition-colors"><Plus className="w-4 h-4" /> Add</button>
-            </div>
+            {/* Quick Add Bar - ADMIN ONLY */}
+            {isAdmin && (
+                <div className="bg-white border-b p-3 shrink-0 flex gap-2 items-center overflow-x-auto shadow-sm z-10">
+                    <span className="text-xs font-bold text-gray-400 uppercase tracking-wider px-2">New Player</span>
+                    <input placeholder="ID" value={newPlayerId} onChange={e=>setNewPlayerId(e.target.value)} className="w-20 px-3 py-1.5 rounded-md border border-gray-300 text-sm focus:ring-1 focus:ring-blue-500 outline-none" />
+                    <input placeholder="Name" value={newPlayerName} onChange={e=>setNewPlayerName(e.target.value)} className="w-40 px-3 py-1.5 rounded-md border border-gray-300 text-sm focus:ring-1 focus:ring-blue-500 outline-none" />
+                    <input placeholder="Hcp" type="number" value={newPlayerHcp} onChange={e=>setNewPlayerHcp(e.target.value)} className="w-16 px-3 py-1.5 rounded-md border border-gray-300 text-sm focus:ring-1 focus:ring-blue-500 outline-none" />
+                    <input placeholder="M" value={newPlayerTee} onChange={e=>setNewPlayerTee(e.target.value.toUpperCase().slice(0,1))} className="w-12 px-3 py-1.5 rounded-md border border-gray-300 text-sm focus:ring-1 focus:ring-blue-500 outline-none text-center" />
+                    <button onClick={handleAdd} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 rounded-md text-sm font-bold flex items-center gap-1 shadow-sm transition-colors"><Plus className="w-4 h-4" /> Add</button>
+                </div>
+            )}
 
             {/* Grid */}
             <div className="flex-1 overflow-auto bg-gray-50 p-4">
@@ -567,22 +585,24 @@ const ScorerSpreadsheet = ({ players, config, onUpdate, onAddPlayer, onBulkAdd, 
                         <tbody className="divide-y divide-gray-100">
                             {filteredLocalPlayers.map((player) => (
                                 <tr key={player.id} className="hover:bg-blue-50/50 transition-colors group">
-                                    <td className="p-0"><input className="w-full h-full p-2 bg-transparent outline-none text-center font-mono text-xs text-gray-500" value={player.playerId || ''} onChange={(e) => handleMetaChange(player.id, 'playerId', e.target.value)} placeholder="#" /></td>
+                                    <td className="p-0"><input disabled={!isAdmin} className={`w-full h-full p-2 bg-transparent outline-none text-center font-mono text-xs ${!isAdmin ? 'text-gray-400' : 'text-gray-500'}`} value={player.playerId || ''} onChange={(e) => handleMetaChange(player.id, 'playerId', e.target.value)} placeholder="#" /></td>
                                     <td className="p-0">
                                         <input 
-                                            className="w-full h-full p-2 bg-transparent outline-none text-center font-bold text-gray-700 uppercase cursor-pointer"
+                                            disabled={!isAdmin}
+                                            className={`w-full h-full p-2 bg-transparent outline-none text-center font-bold uppercase cursor-pointer ${!isAdmin ? 'text-gray-500' : 'text-gray-700'}`}
                                             value={player.tee || 'M'}
                                             onChange={(e) => handleMetaChange(player.id, 'tee', e.target.value.toUpperCase().slice(0, 1))}
                                             placeholder="M"
                                         />
                                     </td>
-                                    <td className="p-0"><input className="w-full h-full p-2 bg-transparent outline-none font-medium text-gray-900" value={player.playerName} onChange={(e) => handleMetaChange(player.id, 'playerName', e.target.value)} /></td>
+                                    <td className="p-0"><input disabled={!isAdmin} className={`w-full h-full p-2 bg-transparent outline-none font-medium ${!isAdmin ? 'text-gray-600' : 'text-gray-900'}`} value={player.playerName} onChange={(e) => handleMetaChange(player.id, 'playerName', e.target.value)} /></td>
                                     <td className="p-0">
                                         <input 
+                                            disabled={!isAdmin}
                                             type="text" 
                                             inputMode="numeric" 
                                             pattern="[\-0-9]*"
-                                            className="w-full h-full p-2 text-center bg-transparent outline-none font-medium text-gray-500" 
+                                            className={`w-full h-full p-2 text-center bg-transparent outline-none font-medium ${!isAdmin ? 'text-gray-400' : 'text-gray-500'}`} 
                                             value={player.handicap} 
                                             onChange={(e) => handleMetaChange(player.id, 'handicap', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)} 
                                         />
@@ -599,7 +619,10 @@ const ScorerSpreadsheet = ({ players, config, onUpdate, onAddPlayer, onBulkAdd, 
                                             />
                                         </td>
                                     ))}
-                                    <td className="p-0 text-center"><button onClick={() => onDeletePlayer(player.id)} className="text-gray-300 hover:text-red-500 p-2 opacity-0 group-hover:opacity-100 transition-opacity"><X className="w-3 h-3"/></button></td>
+                                    {isAdmin && (
+                                        <td className="p-0 text-center"><button onClick={() => onDeletePlayer(player.id)} className="text-gray-300 hover:text-red-500 p-2 opacity-0 group-hover:opacity-100 transition-opacity"><X className="w-3 h-3"/></button></td>
+                                    )}
+                                    {!isAdmin && <td className="p-0"></td>}
                                 </tr>
                             ))}
                         </tbody>
@@ -610,11 +633,9 @@ const ScorerSpreadsheet = ({ players, config, onUpdate, onAddPlayer, onBulkAdd, 
     );
 };
 
-// 5. Main Leaderboard Component
+// 5. Main Leaderboard Component - OPTIMIZED FOR MOBILE (Removed Gross)
 const Leaderboard = ({ players, onSelectPlayer }) => {
-    // Sort Logic: 
-    // 1. Players with 0 holes played go to bottom
-    // 2. Then sort by Net Score (Lowest is better)
+    // Sort Logic: Net Score (Lowest is better)
     const sortedPlayers = useMemo(() => {
         return [...players].sort((a, b) => {
             if (a.holesPlayed === 0 && b.holesPlayed > 0) return 1;
@@ -626,22 +647,18 @@ const Leaderboard = ({ players, onSelectPlayer }) => {
 
     return (
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
-            {/* Header - UPDATED FORMAT: POS > PLAYER+HCP > TO PAR > NET > GROSS > THRU */}
-            <div className="grid grid-cols-12 bg-gray-50 border-b border-gray-200 text-xs font-semibold text-gray-500 uppercase tracking-wider py-3 px-2 sticky top-0 z-10">
+            {/* Header - FORMAT: POS > PLAYER+HCP > TO PAR > NET > THRU */}
+            <div className="grid grid-cols-12 bg-gray-50 border-b border-gray-200 text-[10px] sm:text-xs font-semibold text-gray-500 uppercase tracking-wider py-2 sm:py-3 px-2 sticky top-0 z-10">
                 <div className="col-span-1 text-center">Pos</div>
-                <div className="col-span-5 text-left pl-2">Player + Hcp</div>
-                <div className="col-span-2 text-center">To Par</div>
-                <div className="col-span-2 text-center">Net</div>
-                <div className="col-span-1 text-center">Gross</div>
-                <div className="col-span-1 text-center">Thru</div>
+                <div className="col-span-5 sm:col-span-5 text-left pl-1">Player + Hcp</div>
+                <div className="col-span-2 text-center leading-tight">To Par</div>
+                <div className="col-span-2 text-center leading-tight">Net</div>
+                <div className="col-span-2 text-center">Thru</div>
             </div>
             
-            {/* Rows */}
             <div className="divide-y divide-gray-100">
                 {sortedPlayers.length === 0 ? (
-                    <div className="text-center py-12 text-gray-400">
-                        <p>No active players found.</p>
-                    </div>
+                    <div className="text-center py-12 text-gray-400"><p>No active players found.</p></div>
                 ) : (
                     sortedPlayers.map((p, idx) => {
                         let rank = '-';
@@ -654,47 +671,34 @@ const Leaderboard = ({ players, onSelectPlayer }) => {
                         }
                         
                         return (
-                            <div 
-                                key={p.id} 
-                                onClick={() => onSelectPlayer(p)} 
-                                className="grid grid-cols-12 items-center py-3 px-2 hover:bg-gray-50 transition-colors cursor-pointer group"
-                            >
-                                {/* Position */}
-                                <div className="col-span-1 text-center font-bold text-gray-600">
-                                    {rank}
-                                </div>
+                            <div key={p.id} onClick={() => onSelectPlayer(p)} className="grid grid-cols-12 items-center py-3 px-2 hover:bg-gray-50 transition-colors cursor-pointer group">
+                                {/* POS */}
+                                <div className="col-span-1 text-center font-bold text-gray-600 text-sm">{rank}</div>
                                 
-                                {/* Player Info - UPDATED: Hcp next to name */}
-                                <div className="col-span-5 flex flex-col justify-center pl-2 min-w-0">
+                                {/* PLAYER + HCP */}
+                                <div className="col-span-5 sm:col-span-5 flex flex-col justify-center pl-1 min-w-0">
                                     <div className="flex items-baseline gap-1.5 truncate">
-                                        <span className="font-bold text-gray-900 truncate leading-tight">{p.playerName}</span>
-                                        <span className="text-xs text-gray-500 font-medium whitespace-nowrap">({p.handicap})</span>
+                                        <span className="font-bold text-gray-900 truncate leading-tight text-sm">{p.playerName}</span>
+                                        <span className="text-[10px] text-gray-500 font-medium whitespace-nowrap">({p.handicap})</span>
                                     </div>
-                                    <div className="text-[10px] text-gray-400 mt-0.5 flex gap-1 items-center truncate">
-                                        {p.playerId && <span className="bg-gray-100 px-1 rounded hidden sm:inline">#{p.playerId}</span>}
-                                        {p.tee === 'F' && <span className="text-pink-500 font-bold">L</span>}
+                                    <div className="text-[10px] text-gray-500 mt-0.5 flex flex-wrap gap-1 items-center truncate">
+                                        {p.playerId && <span className="bg-gray-100 px-1 rounded hidden sm:inline text-gray-400">#{p.playerId}</span>}
+                                        {p.tee === 'F' && <span className="text-pink-500 font-bold ml-1">L</span>}
                                     </div>
                                 </div>
 
-                                {/* To Par */}
+                                {/* TO PAR */}
                                 <div className={`col-span-2 text-center font-bold text-sm ${p.holesPlayed === 0 ? 'text-gray-300' : p.toPar < 0 ? 'text-red-600' : p.toPar > 0 ? 'text-gray-900' : 'text-green-600'}`}>
                                     {p.toParString}
                                 </div>
 
-                                {/* Net (Highlighted) */}
+                                {/* NET (Highlighted) */}
                                 <div className="col-span-2 text-center">
-                                    <span className={`font-black text-lg ${p.holesPlayed > 0 ? 'text-green-700' : 'text-gray-300'}`}>
-                                        {p.holesPlayed > 0 ? p.net : '-'}
-                                    </span>
+                                    <span className={`font-black text-lg ${p.holesPlayed > 0 ? 'text-green-700' : 'text-gray-300'}`}>{p.holesPlayed > 0 ? p.net : '-'}</span>
                                 </div>
 
-                                {/* Gross */}
-                                <div className="col-span-1 text-center font-mono text-gray-500">
-                                    {p.holesPlayed > 0 ? p.gross : '-'}
-                                </div>
-
-                                {/* Thru */}
-                                <div className="col-span-1 text-center text-xs text-gray-500 font-medium">
+                                {/* THRU */}
+                                <div className="col-span-2 text-center text-xs text-gray-500 font-medium">
                                     {p.holesPlayed === 18 ? <span className="text-green-600 font-bold">F</span> : (p.holesPlayed > 0 ? p.holesPlayed : '-')}
                                 </div>
                             </div>
@@ -713,6 +717,9 @@ export default function TournamentApp() {
     const [courseConfig, setCourseConfig] = useState(DEFAULT_COURSE_DATA);
     const [selectedPlayer, setSelectedPlayer] = useState(null);
     const [isAdminMode, setIsAdminMode] = useState(false);
+    
+    // Auth State: null = viewer, 'SCORER', 'ADMIN'
+    const [authLevel, setAuthLevel] = useState(null); 
     const [showPinPad, setShowPinPad] = useState(false);
     const [pinInput, setPinInput] = useState('');
     const [showCourseSettings, setShowCourseSettings] = useState(false);
@@ -820,24 +827,47 @@ export default function TournamentApp() {
     };
 
     const handlePinCheck = () => {
-        if (pinInput === ADMIN_PIN) { setIsAdminMode(true); setShowPinPad(false); setPinInput(''); } else { alert('Wrong PIN'); }
+        if (pinInput === ADMIN_PIN) {
+            setAuthLevel('ADMIN');
+            setShowPinPad(false);
+            setPinInput('');
+        } else if (pinInput === SCORER_PIN) {
+            setAuthLevel('SCORER');
+            setShowPinPad(false);
+            setPinInput('');
+        } else {
+            alert('Wrong PIN');
+        }
     };
 
     return (
         <div className="min-h-screen bg-gray-50 font-sans text-gray-900 pb-12">
-            {isAdminMode && showCourseSettings && <CourseSetupModal config={courseConfig} onSave={handleSaveCourseSettings} onClose={() => setShowCourseSettings(false)} />}
-            {isAdminMode && !showCourseSettings && <ScorerSpreadsheet players={players} config={courseConfig} onUpdate={handleUpdatePlayers} onAddPlayer={handleAddPlayer} onBulkAdd={handleBulkAddPlayers} onDeletePlayer={handleDeletePlayer} onResetDatabase={handleResetDatabase} onOpenSettings={() => setShowCourseSettings(true)} onClose={() => setIsAdminMode(false)} />}
+            {authLevel === 'ADMIN' && showCourseSettings && <CourseSetupModal config={courseConfig} onSave={handleSaveCourseSettings} onClose={() => setShowCourseSettings(false)} />}
+            
+            {authLevel && !showCourseSettings && (
+                <ScorerSpreadsheet 
+                    players={players} 
+                    config={courseConfig} 
+                    onUpdate={handleUpdatePlayers} 
+                    onAddPlayer={handleAddPlayer} 
+                    onBulkAdd={handleBulkAddPlayers} 
+                    onDeletePlayer={handleDeletePlayer} 
+                    onResetDatabase={handleResetDatabase} 
+                    onOpenSettings={() => setShowCourseSettings(true)} 
+                    onClose={() => setAuthLevel(null)} 
+                    authLevel={authLevel}
+                />
+            )}
+            
             {selectedPlayer && <ScorecardModal player={selectedPlayer} courseConfig={courseConfig} onClose={() => setSelectedPlayer(null)} />}
             
             <div className="bg-white border-b border-gray-200 sticky top-0 z-20 shadow-sm">
                 <div className="max-w-4xl mx-auto px-4 py-3 flex justify-between items-center">
-                    <div className="flex items-center gap-3">
-                        <div className="bg-green-700 rounded-lg p-2 text-white shadow-sm"><Trophy className="w-5 h-5" /></div>
-                        <div>
-                            <h1 className="text-xl font-bold text-gray-900 leading-none">{courseConfig.courseName}</h1>
-                            <p className="text-xs text-gray-500 font-medium tracking-wide uppercase mt-1">Live Leaderboard</p>
-                        </div>
+                    <div>
+                        <h1 className="text-xl font-bold text-gray-900 leading-none">{courseConfig.courseName}</h1>
+                        <p className="text-xs text-gray-500 font-medium tracking-wide uppercase mt-1">Live Leaderboard</p>
                     </div>
+                    
                     <div className="flex items-center gap-2">
                          {showPinPad ? (
                              <div className="flex items-center gap-2 animate-in slide-in-from-right duration-200">
@@ -847,7 +877,7 @@ export default function TournamentApp() {
                              </div>
                          ) : (
                             <button onClick={() => setShowPinPad(true)} className="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold text-gray-500 hover:bg-gray-100 transition-colors">
-                                <Lock className="w-3 h-3" /> Scorer Login
+                                <Lock className="w-3 h-3" /> Login
                             </button>
                          )}
                     </div>
